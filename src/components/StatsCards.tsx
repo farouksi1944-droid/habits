@@ -10,6 +10,7 @@ import {
   ChevronUp,
   Star,
   Lock,
+  RotateCcw,
 } from 'lucide-react';
 import { Habit, HabitLog } from '../types';
 import { toDateKey, calculateStreak, isHabitScheduledForDay } from '../lib/dateUtils';
@@ -19,9 +20,10 @@ interface StatsCardsProps {
   habits: Habit[];
   logs: HabitLog[];
   selectedDate: Date;
+  onResetAllCounters?: () => void;
 }
 
-export const StatsCards: React.FC<StatsCardsProps> = ({ habits, logs, selectedDate }) => {
+export const StatsCards: React.FC<StatsCardsProps> = ({ habits, logs, selectedDate, onResetAllCounters }) => {
   const [showLevelDetails, setShowLevelDetails] = useState(false);
 
   const activeHabits = habits.filter(h => !h.archived);
@@ -123,8 +125,20 @@ export const StatsCards: React.FC<StatsCardsProps> = ({ habits, logs, selectedDa
             </div>
           </div>
 
-          {/* Left side (RTL): Quick Details Toggle */}
-          <div className="flex items-center justify-end">
+          {/* Left side (RTL): Quick Details Toggle & Reset Counter */}
+          <div className="flex items-center justify-end gap-2 flex-wrap">
+            {onResetAllCounters && (
+              <button
+                type="button"
+                onClick={onResetAllCounters}
+                disabled={logs.length === 0}
+                title={logs.length === 0 ? 'العداد عند الصفر بالفعل' : 'تصفير العداد وإعادة النقاط والسلاسل إلى الصفر'}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-950/80 hover:bg-red-500/15 border border-slate-800 hover:border-red-500/40 text-xs font-bold text-slate-300 hover:text-red-400 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-slate-950/80 disabled:hover:border-slate-800 disabled:hover:text-slate-300"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>تصفير العداد</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowLevelDetails(prev => !prev)}

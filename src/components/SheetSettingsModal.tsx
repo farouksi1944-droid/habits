@@ -10,7 +10,8 @@ import {
   Sun,
   Moon,
   AlertCircle,
-  Unlink
+  Unlink,
+  RotateCcw
 } from 'lucide-react';
 import { SpreadsheetInfo, Habit, HabitLog } from '../types';
 import { ThemeMode } from '../hooks/useTheme';
@@ -31,6 +32,10 @@ interface SheetSettingsModalProps {
   onConnectCustomId: (id: string) => Promise<void>;
   onDisconnectSheet: () => void;
   onImportBackup: (habits: Habit[], logs: HabitLog[]) => void;
+  onResetDayCounters?: () => void;
+  onResetAllCounters?: () => void;
+  selectedDateLabel?: string;
+  todayLogsCount?: number;
 }
 
 export const SheetSettingsModal: React.FC<SheetSettingsModalProps> = ({
@@ -43,12 +48,16 @@ export const SheetSettingsModal: React.FC<SheetSettingsModalProps> = ({
   syncError,
   isSyncing,
   habits: _habits,
-  logs: _logs,
+  logs,
   onManualSync,
   onCreateNewSheet: _onCreateNewSheet,
   onConnectCustomId: _onConnectCustomId,
   onDisconnectSheet,
   onImportBackup: _onImportBackup,
+  onResetDayCounters,
+  onResetAllCounters,
+  selectedDateLabel,
+  todayLogsCount = 0,
 }) => {
   const [copied, setCopied] = useState(false);
 
@@ -221,6 +230,45 @@ export const SheetSettingsModal: React.FC<SheetSettingsModalProps> = ({
             <li><strong>ورقة السجل (السجل_Logs):</strong> كل إنجاز مع التاريخ والملاحظات والوقت.</li>
           </ul>
         </div>
+
+        {/* Reset Counter Section */}
+        {(onResetDayCounters || onResetAllCounters) && (
+          <div className="p-4 rounded-2xl bg-slate-950/70 border border-red-500/25 space-y-3">
+            <div className="flex items-center justify-end gap-2">
+              <h4 className="text-sm font-bold text-slate-100">تصفير العداد والبدء من جديد</h4>
+              <div className="p-1.5 rounded-xl bg-red-500/10 text-red-400">
+                <RotateCcw className="w-4 h-4" />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              تبقى قائمة عاداتك كما هي ولن تُحذف. اختر تصفير إنجازات اليوم المحدّد فقط أو تصفير جميع العدادات والنقاط والسلاسل للبدء من الصفر.
+            </p>
+            <div className="flex items-center justify-end gap-2 flex-wrap">
+              {onResetDayCounters && (
+                <button
+                  type="button"
+                  onClick={onResetDayCounters}
+                  disabled={isSyncing || todayLogsCount === 0}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-amber-500/20 border border-slate-700 hover:border-amber-500/40 text-slate-200 hover:text-amber-300 text-xs font-bold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>تصفير عداد {selectedDateLabel || 'اليوم'}</span>
+                </button>
+              )}
+              {onResetAllCounters && (
+                <button
+                  type="button"
+                  onClick={onResetAllCounters}
+                  disabled={isSyncing || logs.length === 0}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-500/15 hover:bg-red-600 border border-red-500/40 text-red-300 hover:text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>تصفير كل العدادات والسجلات</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Footer */}
         <div className="flex justify-end pt-2 border-t border-slate-800">

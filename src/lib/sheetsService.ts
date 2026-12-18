@@ -185,6 +185,7 @@ const PENDING_SYNC_KEY = 'habitflow_pending_sync';
 
 export interface PendingSyncQueue {
   habitsDirty: boolean;
+  logsClearPending?: boolean;
   pendingLogs: {
     habitId: string;
     habitName: string;
@@ -202,7 +203,7 @@ export const getPendingSyncQueue = (): PendingSyncQueue => {
   } catch (e) {
     console.error('Failed to parse pending sync queue:', e);
   }
-  return { habitsDirty: false, pendingLogs: [] };
+  return { habitsDirty: false, logsClearPending: false, pendingLogs: [] };
 };
 
 export const savePendingSyncQueue = (queue: PendingSyncQueue) => {
@@ -211,7 +212,7 @@ export const savePendingSyncQueue = (queue: PendingSyncQueue) => {
 
 export const getPendingSyncCount = (): number => {
   const q = getPendingSyncQueue();
-  return (q.habitsDirty ? 1 : 0) + q.pendingLogs.length;
+  return (q.habitsDirty ? 1 : 0) + (q.logsClearPending ? 1 : 0) + q.pendingLogs.length;
 };
 
 export const queueHabitsSync = () => {
@@ -242,6 +243,13 @@ export const queueLogSync = (entry: {
     notes: entry.notes || '',
   });
   q.pendingLogs = filtered;
+  savePendingSyncQueue(q);
+};
+
+export const queueClearAllLogsSync = () => {
+  const q = getPendingSyncQueue();
+  q.logsClearPending = true;
+  q.pendingLogs = [];
   savePendingSyncQueue(q);
 };
 
@@ -861,6 +869,32 @@ export const recordLogToSpreadsheet = async (
 };
 
 /**
+ * Clears all log rows (keeping headers) in Google Sheets
+ */
+export const clearAllLogsInSpreadsheet = async (
+  accessToken: string,
+  spreadsheetId: string
+) => {
+  const clearRange = encodeURIComponent(sheetRange(LOGS_SHEET, 'A2:G5000'));
+  const res = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${clearRange}:clear`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new SheetsApiError(
+      err.error?.message || 'Failed to clear logs in Google Sheets',
+      res.status
+    );
+  }
+};
+
+/**
  * Flushes any offline-queued habit edits and logs to Google Sheets once connected.
  */
 export const flushPendingSync = async (
@@ -869,7 +903,7 @@ export const flushPendingSync = async (
   currentHabits: Habit[]
 ): Promise<boolean> => {
   const queue = getPendingSyncQueue();
-  if (!queue.habitsDirty && queue.pendingLogs.length === 0) {
+  if (!queue.habitsDirty && !queue.logsClearPending && queue.pendingLogs.length === 0) {
     return false;
   }
 
@@ -877,6 +911,10 @@ export const flushPendingSync = async (
 
   if (queue.habitsDirty) {
     await updateAllHabitsInSpreadsheet(accessToken, spreadsheetId, currentHabits);
+  }
+
+  if (queue.logsClearPending) {
+    await clearAllLogsInSpreadsheet(accessToken, spreadsheetId);
   }
 
   if (queue.pendingLogs.length > 0) {

@@ -11,7 +11,8 @@ import {
   Minus,
   NotebookPen,
   X,
-  AlertTriangle
+  AlertTriangle,
+  RotateCcw
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { Habit, HabitLog } from '../types';
@@ -193,6 +194,12 @@ export const HabitCard: React.FC<HabitCardProps> = ({
     onToggleComplete(habit, selectedDateKey, nextCompleted, noteText.trim(), nextValue);
   };
 
+  const handleResetGoal = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!isNumericGoal || currentProgress <= 0) return;
+    onToggleComplete(habit, selectedDateKey, false, noteText.trim(), 0);
+  };
+
   const handleSaveNotes = () => {
     const trimmed = noteText.trim();
     onToggleComplete(
@@ -285,8 +292,18 @@ export const HabitCard: React.FC<HabitCardProps> = ({
                     <span className="text-[11px] font-mono text-slate-400">({goalPercentage}%)</span>
                   </div>
 
-                  {/* Quick +/- increment controls */}
+                  {/* Quick +/- and reset controls */}
                   <div className="flex items-center gap-1">
+                    {currentProgress > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleResetGoal}
+                        className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-red-500/20 text-slate-400 hover:text-red-400 flex items-center justify-center transition-colors cursor-pointer"
+                        title="تصفير عداد هذه العادة لليوم"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => handleStepGoal(e, -goalStep)}

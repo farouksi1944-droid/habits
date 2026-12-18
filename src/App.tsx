@@ -52,6 +52,8 @@ import {
   getPendingSyncCount,
   queueHabitsSync,
   queueLogSync,
+  queueClearAllLogsSync,
+  clearAllLogsInSpreadsheet,
   flushPendingSync,
   extractSpreadsheetId,
   findExistingHabitSpreadsheet,
@@ -137,6 +139,7 @@ export default function App() {
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [confirmOptions, setConfirmOptions] = useState<ConfirmDialogOptions | null>(null);
   const [levelUpToast, setLevelUpToast] = useState<{ level: number; rankTitle: string } | null>(null);
+  const [resetToast, setResetToast] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -701,6 +704,141 @@ export default function App() {
     setSyncError(null);
   };
 
+  const showResetToast = (message: string) => {
+    setResetToast(message);
+    window.setTimeout(() => {
+      setResetToast(prev => (prev === message ? null : prev));
+    }, 4000);
+  };
+
+  // Reset only selected day's habit completions and numeric counters (keeps habits & history)
+  const handleResetDayCounters = () => {
+    const targetDateKey = toDateKey(selectedDate);
+    const dayLabel = targetDateKey === toDateKey(new Date()) ? 'اليوم' : `يوم ${getArabicDayName(selectedDate)}`;
+    const activeDayLogs = logs.filter(
+      l => l.date === targetDateKey && (l.completed || (l.progressValue ?? 0) > 0)
+    );
+    if (activeDayLogs.length === 0) return;
+
+    setConfirmOptions({
+      isOpen: true,
+      title: `تصفير عداد ${dayLabel}`,
+      message: `هل تريد تصفير جميع إنجازات والعدادات الرقمية المسجلة في ${dayLabel} (${targetDateKey}) وإعادتها إلى الصفر؟`,
+      itemDescription: `سيتم تصفير ${activeDayLogs.length} سجل في هذا اليوم فقط. ستبقى قائمة عاداتك وملاحظاتك وسجلات الأيام السابقة محفوظة.`,
+      confirmText: 'نعم، صفّر عداد اليوم',
+      cancelText: 'إلغاء',
+      isDestructive: false,
+      onConfirm: async () => {
+        const habitById = new Map(habits.map(h => [h.id, h]));
+        const nowIso = new Date().toISOString();
+        const resetEntries: HabitLog[] = [];
+
+        const updatedLogs = logs.map(log => {
+          if (log.date === targetDateKey && (log.completed || (log.progressValue ?? 0) > 0)) {
+            const habit = habitById.get(log.habitId);
+            const resetLog: HabitLog = {
+              ...log,
+              completed: false,
+              progressValue: habit?.goalType === 'numeric' ? 0 : undefined,
+              updatedAt: nowIso,
+            };
+            resetEntries.push(resetLog);
+            return resetLog;
+          }
+          return log;
+        });
+
+        setLogs(updatedLogs);
+        saveLocalLogs(updatedLogs);
+        setIsSettingsModalOpen(false);
+        showResetToast(`تم تصفير عداد ${dayLabel} بنجاح.`);
+
+        const currentToken = token || (await getAccessToken());
+        if (isOnline && currentToken && spreadsheetInfo?.id) {
+          setIsSyncing(true);
+          try {
+            for (const entry of resetEntries) {
+              await recordLogToSpreadsheet(
+                currentToken,
+                spreadsheetInfo.id,
+                entry.habitId,
+                entry.habitName,
+                entry.date,
+                false,
+                entry.notes || '',
+                entry.progressValue
+              );
+            }
+          } catch (e) {
+            console.error('Failed to sync day reset to Google Sheets, queuing offline:', e);
+            resetEntries.forEach(entry => {
+              queueLogSync({
+                habitId: entry.habitId,
+                habitName: entry.habitName,
+                date: entry.date,
+                completed: false,
+                progressValue: entry.progressValue,
+                notes: entry.notes || '',
+              });
+            });
+            setPendingSyncCount(getPendingSyncCount());
+          } finally {
+            setIsSyncing(false);
+          }
+        } else {
+          resetEntries.forEach(entry => {
+            queueLogSync({
+              habitId: entry.habitId,
+              habitName: entry.habitName,
+              date: entry.date,
+              completed: false,
+              progressValue: entry.progressValue,
+              notes: entry.notes || '',
+            });
+          });
+          setPendingSyncCount(getPendingSyncCount());
+        }
+      },
+    });
+  };
+
+  // Reset ALL counters, streaks, XP, level, and logs back to 0 (keeps habits list intact)
+  const handleResetAllCounters = () => {
+    setConfirmOptions({
+      isOpen: true,
+      title: 'تصفير جميع العدادات والسجلات',
+      message: 'هل أنت متأكد من رغبتك في تصفير العداد بالكامل والبدء من الصفر؟',
+      itemDescription: 'سيتم مسح جميع الإنجازات المسجلة، النقاط (XP)، المستوى (يعود إلى 1)، السلاسل (Streaks)، والعدادات الرقمية، مع الإبقاء على قائمة عاداتك كما هي.',
+      confirmText: 'نعم، صفّر العداد بالكامل',
+      cancelText: 'إلغاء التراجع',
+      isDestructive: true,
+      onConfirm: async () => {
+        setLogs([]);
+        saveLocalLogs([]);
+        setLevelUpToast(null);
+        setIsSettingsModalOpen(false);
+        showResetToast('تم تصفير العداد بالكامل بنجاح — يمكنك البدء من جديد الآن!');
+
+        const currentToken = token || (await getAccessToken());
+        if (isOnline && currentToken && spreadsheetInfo?.id) {
+          setIsSyncing(true);
+          try {
+            await clearAllLogsInSpreadsheet(currentToken, spreadsheetInfo.id);
+          } catch (e) {
+            console.error('Failed to clear logs in Google Sheets, queuing offline:', e);
+            queueClearAllLogsSync();
+            setPendingSyncCount(getPendingSyncCount());
+          } finally {
+            setIsSyncing(false);
+          }
+        } else {
+          queueClearAllLogsSync();
+          setPendingSyncCount(getPendingSyncCount());
+        }
+      },
+    });
+  };
+
   // Date Navigation handlers
   const handlePrevDay = () => {
     const d = new Date(selectedDate);
@@ -732,6 +870,9 @@ export default function App() {
 
   const isToday = toDateKey(selectedDate) === toDateKey(new Date());
   const selectedDateKey = toDateKey(selectedDate);
+  const selectedDateActiveLogsCount = logs.filter(
+    l => l.date === selectedDateKey && (l.completed || (l.progressValue ?? 0) > 0)
+  ).length;
 
   // Habit Reminders & Notifications Hook
   const {
@@ -1003,6 +1144,7 @@ export default function App() {
             habits={habits}
             logs={logs}
             selectedDate={selectedDate}
+            onResetAllCounters={handleResetAllCounters}
           />
 
           {/* Navigation & Controls Bar */}
@@ -1257,6 +1399,10 @@ export default function App() {
         onConnectCustomId={handleConnectCustomId}
         onDisconnectSheet={handleDisconnectSheet}
         onImportBackup={handleImportBackup}
+        onResetDayCounters={handleResetDayCounters}
+        onResetAllCounters={handleResetAllCounters}
+        selectedDateLabel={isToday ? 'اليوم' : getArabicDayName(selectedDate)}
+        todayLogsCount={selectedDateActiveLogsCount}
       />
 
       <ConfirmationModal
@@ -1296,6 +1442,26 @@ export default function App() {
             title="إغلاق"
           >
             <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Reset Confirmation Toast */}
+      {resetToast && (
+        <div
+          dir="rtl"
+          role="status"
+          className="fixed bottom-5 right-5 z-50 max-w-sm rounded-2xl bg-slate-900/95 backdrop-blur-md border border-emerald-500/40 px-4 py-3 shadow-2xl flex items-center gap-2.5 animate-in fade-in"
+        >
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span className="text-xs font-bold text-slate-100">{resetToast}</span>
+          <button
+            type="button"
+            onClick={() => setResetToast(null)}
+            className="p-1 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-pointer mr-1"
+            title="إغلاق"
+          >
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
